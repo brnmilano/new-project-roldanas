@@ -3,100 +3,183 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#111111">
-  <meta name="description" content="Catálogo e pedidos da DM Roldanas">
-  <title>DM Roldanas</title>
+  <meta name="theme-color" content="#f4efe5">
+  <meta name="description" content="Catálogo com preços de venda e montagem de pedidos em caixas da DM Roldanas.">
+  <title>DM Roldanas: catálogo e pedidos</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="preload" href="vendor/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div id="app">
-    <header class="top">
-      <h1 id="title">DM Roldanas</h1>
-      <p id="subtitle">Importe a tabela do mês para começar</p>
+  <!--
+    Layout (skill design-taste-frontend, adaptada para app):
+    paleta limewash-ochre (cal, tinta quente, latão), fonte Archivo, raio "soft".
+    Celular: uma coluna, menu embaixo. Tablet: menu no topo, resultados em duas colunas.
+    Computador: menu lateral, catálogo e pedido lado a lado.
+  -->
+  <div class="shell" id="app" data-current="catalogo">
+    <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+
+    <header class="bar">
+      <div class="brand">
+        <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>
+        <span>DM Roldanas</span>
+      </div>
+
+      <nav class="tabs" aria-label="Telas do app">
+        <button type="button" data-tab="catalogo" aria-current="page">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/></svg>
+          <span>Catálogo</span>
+        </button>
+        <button type="button" data-tab="pedido">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5 12 3.5l8.5 4-8.5 4-8.5-4Z"/><path d="M3.5 7.5v9l8.5 4 8.5-4v-9"/><path d="M12 11.5v9"/></svg>
+          <span>Pedido</span>
+          <span id="badge" class="badge" hidden>0</span>
+        </button>
+        <button type="button" data-tab="pedidos">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg>
+          <span>Pedidos</span>
+        </button>
+        <button type="button" data-tab="tabela">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 4.5v15"/></svg>
+          <span>Tabela</span>
+        </button>
+      </nav>
+
+      <p class="table-chip" id="table-chip">Sem tabela</p>
     </header>
 
-    <main>
-      <!-- 1. Catálogo -->
-      <section id="view-catalogo" class="view" data-view="catalogo">
-        <div class="empty" id="catalogo-vazio" hidden>
-          <p>Nenhuma tabela importada ainda.</p>
-          <button class="btn primary" data-go="tabela">Importar a tabela do mês</button>
-        </div>
-        <div id="catalogo-busca">
-          <input id="busca" class="input" type="search" placeholder="Código ou nome (ex.: 2 1/2 u parafuso)" autocomplete="off" enterkeyhint="search">
-          <select id="grupo" class="input"><option value="">Todos os grupos</option></select>
-          <p id="busca-info" class="muted small"></p>
-          <ul id="resultados" class="list"></ul>
-        </div>
-      </section>
+    <main id="conteudo" tabindex="-1">
+      <div class="page-head">
+        <h1 id="title">Catálogo</h1>
+        <p id="subtitle" class="muted">Importe a tabela do mês para começar</p>
+      </div>
 
-      <!-- 2. Pedido -->
-      <section id="view-pedido" class="view" data-view="pedido" hidden>
-        <label class="label" for="cliente">Cliente</label>
-        <input id="cliente" class="input" type="text" placeholder="Nome do cliente" autocomplete="off">
-        <p class="label">Itens</p>
-        <ul id="linhas" class="list"></ul>
-        <p id="pedido-vazio" class="muted">Adicione itens pelo Catálogo.</p>
-        <div class="total-box">
-          <span>Total com IPI</span>
-          <strong id="pedido-total">R$ 0,00</strong>
-        </div>
-        <button id="btn-whatsapp" class="btn whatsapp" disabled>Enviar no WhatsApp</button>
-        <button id="btn-pdf" class="btn outline" disabled>Gerar PDF</button>
-        <button id="btn-limpar" class="btn link" disabled>Limpar pedido</button>
-      </section>
+      <div class="workspace">
+        <!-- 1. Catálogo -->
+        <section id="view-catalogo" class="view" data-view="catalogo" aria-labelledby="title">
+          <div class="card empty" id="catalogo-vazio" hidden>
+            <h2>Nenhuma tabela importada</h2>
+            <p class="muted">Importe a planilha que o fornecedor manda todo mês. Os preços de venda são calculados na hora.</p>
+            <button type="button" class="btn btn--primary" data-go="tabela">Importar a tabela do mês</button>
+          </div>
+          <div id="catalogo-busca">
+            <div class="filters">
+              <div class="field field--search">
+                <label class="label" for="busca">Buscar item</label>
+                <svg class="field__icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/></svg>
+                <input id="busca" class="input" type="search" placeholder="Código ou nome, ex.: 2 1/2 u parafuso" autocomplete="off" enterkeyhint="search">
+              </div>
+              <div class="field">
+                <label class="label" for="grupo">Grupo</label>
+                <select id="grupo" class="input"><option value="">Todos os grupos</option></select>
+              </div>
+            </div>
+            <p id="busca-info" class="muted small" role="status"></p>
+            <ul id="resultados" class="results"></ul>
+          </div>
+        </section>
+
+        <!-- 2. Pedido (no computador fica ao lado do catálogo) -->
+        <section id="view-pedido" class="view order-pane" data-view="pedido" aria-labelledby="pedido-titulo">
+          <div class="order-pane__head">
+            <h2 id="pedido-titulo">Pedido nº 1</h2>
+            <span id="pedido-qtd" class="muted small"></span>
+          </div>
+          <div class="field">
+            <label class="label" for="cliente">Cliente</label>
+            <input id="cliente" class="input" type="text" placeholder="Nome do cliente" autocomplete="off">
+          </div>
+          <ul id="linhas" class="lines" aria-label="Itens do pedido"></ul>
+          <p id="pedido-vazio" class="lines-empty muted">Nenhum item ainda. Busque no catálogo e toque em “Adicionar caixa”.</p>
+          <div class="order-pane__foot">
+            <div class="total">
+              <span>Total com IPI</span>
+              <strong id="pedido-total">R$ 0,00</strong>
+            </div>
+            <button type="button" id="btn-whatsapp" class="btn btn--primary btn--wa" disabled>
+              <img src="vendor/icons/whatsapp.svg" alt="" width="22" height="22">
+              Enviar no WhatsApp
+            </button>
+            <div class="btn-row">
+              <button type="button" id="btn-pdf" class="btn btn--secondary" disabled>Gerar PDF</button>
+              <button type="button" id="btn-limpar" class="btn btn--quiet" disabled>Limpar pedido</button>
+            </div>
+          </div>
+        </section>
+      </div>
 
       <!-- 3. Pedidos -->
-      <section id="view-pedidos" class="view" data-view="pedidos" hidden>
-        <p id="pedidos-vazio" class="muted">Nenhum pedido ainda. Os pedidos enviados aparecem aqui.</p>
-        <ul id="lista-pedidos" class="list"></ul>
+      <section id="view-pedidos" class="view" data-view="pedidos" aria-labelledby="title" hidden>
+        <div class="card empty" id="pedidos-vazio">
+          <h2>Nenhum pedido ainda</h2>
+          <p class="muted">Os pedidos enviados pelo WhatsApp ou em PDF aparecem aqui, com a situação e o pagamento.</p>
+          <button type="button" class="btn btn--secondary" data-go="catalogo">Montar um pedido</button>
+        </div>
+        <ul id="lista-pedidos" class="orders"></ul>
       </section>
 
       <!-- 4. Tabela -->
-      <section id="view-tabela" class="view" data-view="tabela" hidden>
-        <div class="card">
-          <h2>Tabela do mês</h2>
-          <p id="tabela-status" class="muted">Nenhuma tabela importada.</p>
-          <label class="btn primary file-btn">
-            Escolher a planilha do fornecedor
-            <input id="arquivo" type="file" accept=".xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
-          </label>
-          <p id="tabela-msg" class="small" role="status"></p>
-        </div>
-        <div class="card">
-          <h2>IPI</h2>
-          <p class="muted small">Percentual somado ao preço com desconto da tabela.</p>
-          <div class="row">
-            <input id="ipi" class="input ipi" type="text" inputmode="decimal" value="6,5">
-            <span>%</span>
+      <section id="view-tabela" class="view" data-view="tabela" aria-labelledby="title" hidden>
+        <div class="settings">
+          <div class="card card--wide">
+            <h2>Tabela do mês</h2>
+            <p class="muted">Escolha a planilha (.xls ou .xlsx) do jeito que o fornecedor envia.</p>
+            <dl class="facts" id="tabela-fatos" hidden>
+              <div><dt>Tabela</dt><dd id="fato-nome"></dd></div>
+              <div><dt>Itens</dt><dd id="fato-itens"></dd></div>
+              <div><dt>Grupos</dt><dd id="fato-grupos"></dd></div>
+              <div><dt>Importada em</dt><dd id="fato-data"></dd></div>
+            </dl>
+            <p id="tabela-status" class="muted">Nenhuma tabela importada.</p>
+            <label class="btn btn--primary file-btn">
+              <span id="arquivo-rotulo">Escolher a planilha</span>
+              <input id="arquivo" type="file" accept=".xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+            </label>
+            <p id="tabela-msg" class="small" role="status"></p>
           </div>
-        </div>
-        <div class="card">
-          <h2>Catálogo para clientes</h2>
-          <p class="muted small">Gera a lista de preços de venda em PDF para enviar pelo WhatsApp.</p>
-          <button id="btn-catalogo-pdf" class="btn outline" disabled>Gerar catálogo em PDF</button>
-        </div>
-        <div class="card">
-          <h2>Cópia de segurança</h2>
-          <p class="muted small">Os dados ficam só neste celular. Salve uma cópia de vez em quando.</p>
-          <button id="btn-backup" class="btn outline">Salvar cópia</button>
-          <label class="btn link file-btn">
-            Restaurar cópia
-            <input id="arquivo-backup" type="file" accept=".json,application/json">
-          </label>
+
+          <div class="card">
+            <h2>IPI</h2>
+            <p class="muted">Percentual somado ao preço com os descontos da tabela.</p>
+            <div class="field field--ipi">
+              <label class="label" for="ipi">Alíquota</label>
+              <div class="suffix">
+                <input id="ipi" class="input" type="text" inputmode="decimal" value="6,5">
+                <span aria-hidden="true">%</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Catálogo para clientes</h2>
+            <p class="muted">Lista de preços de venda em PDF, por grupo, para mandar pelo WhatsApp.</p>
+            <button type="button" id="btn-catalogo-pdf" class="btn btn--secondary" disabled>Gerar catálogo em PDF</button>
+          </div>
+
+          <div class="card">
+            <h2>Cópia de segurança</h2>
+            <p class="muted">Os dados ficam só neste aparelho. Salve uma cópia de vez em quando.</p>
+            <div class="btn-row">
+              <button type="button" id="btn-backup" class="btn btn--secondary">Salvar cópia</button>
+              <label class="btn btn--quiet file-btn">
+                Restaurar cópia
+                <input id="arquivo-backup" type="file" accept=".json,application/json">
+              </label>
+            </div>
+          </div>
         </div>
       </section>
     </main>
 
-    <nav class="tabs">
-      <button data-tab="catalogo" class="on">Catálogo</button>
-      <button data-tab="pedido">Pedido <span id="badge" class="badge" hidden>0</span></button>
-      <button data-tab="pedidos">Pedidos</button>
-      <button data-tab="tabela">Tabela</button>
-    </nav>
+    <!-- Celular e tablet: resumo do pedido enquanto busca no catálogo -->
+    <button type="button" class="cart-bar" id="cart-bar" data-go="pedido" hidden>
+      <span class="cart-bar__info"><b id="cart-itens">0 itens</b><span id="cart-total">R$ 0,00</span></span>
+      <span class="cart-bar__go">Ver pedido</span>
+    </button>
+
     <div id="toast" class="toast" role="status" hidden></div>
   </div>
 

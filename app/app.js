@@ -57,35 +57,79 @@
       .replace(/[.\s]+$/, '').replace(/\s+/g, ' ').trim() || 'do mês';
   }
 
+  // "TABELA STS - ABRIL 2026" vira "Abril 2026" na tela e no catálogo (sem o nome do fornecedor).
+  var MESES = ['janeiro', 'fevereiro', 'marco', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  function shortName(name) {
+    var n = C.normalize(name || '');
+    for (var i = 0; i < MESES.length; i++) {
+      var m = n.match(new RegExp('\\b' + MESES[i] + '\\b\\D{0,3}(\\d{4})'));
+      if (m) return ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'][i] + ' ' + m[1];
+    }
+    return name;
+  }
+
   // ---------- navegação ----------
+  // No computador (1100px ou mais) o catálogo e o pedido aparecem lado a lado.
+  var wideMq = window.matchMedia('(min-width: 1100px)');
   var current = 'catalogo';
-  function go(tab) {
+  function paired() { return wideMq.matches && (current === 'catalogo' || current === 'pedido'); }
+  function go(tab, keepScroll) {
     current = tab;
-    document.querySelectorAll('.view').forEach(function (v) { v.hidden = v.dataset.view !== tab; });
-    document.querySelectorAll('.tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === tab); });
-    window.scrollTo(0, 0);
+    var shell = $('app');
+    shell.dataset.current = tab;
+    shell.dataset.pair = paired() ? 'on' : 'off';
+    document.querySelectorAll('.view').forEach(function (v) {
+      var show = v.dataset.view === tab || (paired() && (v.dataset.view === 'catalogo' || v.dataset.view === 'pedido'));
+      v.hidden = !show;
+    });
+    document.querySelectorAll('.tabs button').forEach(function (b) {
+      if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page');
+      else b.removeAttribute('aria-current');
+    });
+    if (!keepScroll) window.scrollTo(0, 0);
     render();
   }
   document.querySelectorAll('.tabs button').forEach(function (b) {
-    b.addEventListener('click', function () { go(b.dataset.tab); });
+    b.addEventListener('click', function () {
+      go(b.dataset.tab);
+      if (b.dataset.tab === 'pedido' && wideMq.matches) $('cliente').focus();
+    });
   });
   document.addEventListener('click', function (e) {
     var g = e.target.closest('[data-go]');
     if (g) go(g.dataset.go);
   });
+  var onWide = function () { go(current, true); };
+  if (wideMq.addEventListener) wideMq.addEventListener('change', onWide); else wideMq.addListener(onWide);
+
+  function plural(n, um, varios) { return n + ' ' + (n === 1 ? um : varios); }
+  function ipiText() { return String(state.ipi).replace('.', ','); }
 
   function renderHeader() {
-    var titles = { catalogo: 'DM Roldanas', pedido: 'Novo pedido', pedidos: 'Pedidos', tabela: 'Tabela e ajustes' };
-    $('title').textContent = titles[current];
-    var sub = state.table
-      ? 'Tabela ' + state.table.name + ' · ' + state.table.items.length + ' itens · IPI ' + String(state.ipi).replace('.', ',') + '%'
+    var t = state.table;
+    var titles = { catalogo: 'Catálogo', pedido: 'Novo pedido', pedidos: 'Pedidos', tabela: 'Tabela e ajustes' };
+    var title = paired() ? 'Catálogo' : titles[current];
+    var sub = t
+      ? 'Tabela ' + shortName(t.name) + ' · ' + plural(t.items.length, 'item', 'itens') + ' · IPI ' + ipiText() + '%'
       : 'Importe a tabela do mês para começar';
-    if (current === 'pedido') sub = 'Pedido nº ' + (state.seq + 1);
-    if (current === 'pedidos') sub = state.orders.length + (state.orders.length === 1 ? ' pedido' : ' pedidos');
+    if (current === 'pedido' && !paired()) sub = 'Pedido nº ' + (state.seq + 1) + ' · preços com IPI de ' + ipiText() + '%';
+    if (current === 'pedidos') {
+      var abertos = state.orders.filter(function (o) { return !o.paid; }).length;
+      sub = plural(state.orders.length, 'pedido', 'pedidos') + (state.orders.length ? ' · ' + plural(abertos, 'a receber', 'a receber') : '');
+    }
+    if (current === 'tabela') sub = 'Planilha do fornecedor, IPI, catálogo e cópia de segurança';
+    $('title').textContent = title;
     $('subtitle').textContent = sub;
+    $('table-chip').textContent = t ? plural(t.items.length, 'item', 'itens') + ' · IPI ' + ipiText() + '%' : 'Sem tabela';
+
     var n = state.draft.lines.length;
     $('badge').hidden = n === 0;
     $('badge').textContent = n;
+    var showCart = current === 'catalogo' && n > 0 && !wideMq.matches;
+    $('cart-bar').hidden = !showCart;
+    $('app').dataset.cart = showCart ? 'on' : 'off';
+    $('cart-itens').textContent = plural(n, 'item', 'itens') + ' no pedido';
+    $('cart-total').textContent = C.money(C.orderTotal(state.draft));
   }
 
   // ---------- 1. catálogo ----------
@@ -102,6 +146,18 @@
     sel.value = keep;
   }
 
+  function lineByKey(key) {
+    return state.draft.lines.find(function (l) { return l.key === key; }) || null;
+  }
+  function shortQty(l) { return l.boxes + (l.box ? ' cx' : ' un'); }
+  function stepper(l) {
+    var unit = l.box ? 'caixa' : 'unidade';
+    return '<div class="qty" role="group" aria-label="Quantidade do ' + l.code + '">' +
+      '<button type="button" data-dec="' + esc(l.key) + '" aria-label="Tirar uma ' + unit + ' do ' + l.code + '">−</button>' +
+      '<output aria-live="polite">' + shortQty(l) + '</output>' +
+      '<button type="button" data-inc="' + esc(l.key) + '" aria-label="Pôr mais uma ' + unit + ' do ' + l.code + '">+</button></div>';
+  }
+
   function renderCatalog() {
     var has = !!state.table;
     $('catalogo-vazio').hidden = has;
@@ -111,17 +167,21 @@
     var group = $('grupo').value;
     var res = C.search(state.table.items, q, group, 60);
     $('busca-info').textContent = (q || group)
-      ? (res.length === 60 ? 'Mostrando os 60 primeiros. Refine a busca.' : res.length + (res.length === 1 ? ' item encontrado' : ' itens encontrados'))
-      : 'Digite o código ou parte do nome.';
+      ? (res.length === 60 ? 'Mostrando os 60 primeiros. Refine a busca.' : (res.length ? plural(res.length, 'item encontrado', 'itens encontrados') : 'Nenhum item encontrado. Tente o código ou outra palavra.'))
+      : 'Digite o código ou parte do nome. Mostrando o começo da tabela.';
     $('resultados').innerHTML = res.map(function (it) {
       var p = price(it);
-      var unit = it.box ? 'caixa com ' + it.box : (it.note ? esc(it.note) : 'vendido por unidade');
+      var line = lineByKey(it.key);
+      var unit = it.box ? 'Caixa com ' + it.box : (it.note ? esc(it.note) : 'Por unidade');
+      var boxPrice = (p !== null && it.box) ? 'un · caixa ' + C.money(C.lineTotal({ boxes: 1, box: it.box, unitPrice: p })) : 'por unidade';
       var action = p === null
         ? '<span class="no-price">Sem preço na tabela</span>'
-        : '<button class="btn primary small" data-add="' + esc(it.key) + '">+ ' + (it.box ? 'caixa' : 'unidade') + '</button>';
-      return '<li class="item"><div class="meta">Cód. ' + it.code + ' · ' + unit + '</div>' +
-        '<div class="desc">' + esc(it.desc) + '</div>' +
-        '<div class="foot"><span class="price">' + (p === null ? '' : C.money(p)) + '</span>' + action + '</div></li>';
+        : (line ? stepper(line)
+          : '<button type="button" class="btn btn--primary btn--add" data-add="' + esc(it.key) + '">Adicionar ' + (it.box ? 'caixa' : 'unidade') + '</button>');
+      return '<li class="item' + (line ? ' in-order' : '') + '">' +
+        '<div class="item__top"><span class="code">' + it.code + '</span><span class="item__box">' + unit + '</span></div>' +
+        '<p class="item__desc">' + esc(it.desc) + '</p>' +
+        '<div class="item__foot"><div class="price">' + (p === null ? '' : '<strong>' + C.money(p) + '</strong><span>' + boxPrice + '</span>') + '</div>' + action + '</div></li>';
     }).join('');
   }
 
@@ -131,33 +191,57 @@
     searchTimer = setTimeout(renderCatalog, 120);
   });
   $('grupo').addEventListener('change', renderCatalog);
-  $('resultados').addEventListener('click', function (e) {
-    var b = e.target.closest('[data-add]');
-    if (!b) return;
-    var it = itemsByKey[b.dataset.add];
-    if (!it) return;
-    var line = state.draft.lines.find(function (l) { return l.key === it.key; });
-    if (line) line.boxes += 1;
-    else {
-      line = { key: it.key, code: it.code, desc: it.desc, box: it.box, boxes: 1, unitPrice: price(it) };
+
+  // Põe ou tira caixas (vale para o catálogo e para o pedido).
+  function changeQty(key, delta) {
+    var line = lineByKey(key);
+    if (!line) {
+      if (delta < 0) return null;
+      var it = itemsByKey[key];
+      if (!it) return null;
+      line = { key: it.key, code: it.code, desc: it.desc, box: it.box, boxes: 0, unitPrice: price(it) };
       state.draft.lines.push(line);
     }
+    line.boxes += delta;
+    if (line.boxes <= 0) state.draft.lines.splice(state.draft.lines.indexOf(line), 1);
     save(KEYS.draft, state.draft);
+    return line;
+  }
+  // Depois de redesenhar, devolve o foco ao mesmo controle (teclado e leitor de tela).
+  function refocus(key) {
+    var sel = ['[data-inc="' + key + '"]', '[data-add="' + key + '"]', '[data-dec="' + key + '"]'];
+    for (var i = 0; i < sel.length; i++) {
+      var el = document.querySelector('#resultados ' + sel[i]) || document.querySelector('#linhas ' + sel[i]);
+      if (el) { el.focus(); return; }
+    }
+  }
+  function onQtyClick(e) {
+    var b = e.target.closest('[data-add],[data-inc],[data-dec]');
+    if (!b) return;
+    var key = b.dataset.add || b.dataset.inc || b.dataset.dec;
+    var isNew = !!b.dataset.add;
+    var line = changeQty(key, b.dataset.dec ? -1 : 1);
+    var hadFocus = document.activeElement === b;
     renderHeader();
-    toast(it.code + ' · ' + C.qtyLabel(line) + ' no pedido');
-  });
+    if (current === 'catalogo' || paired()) renderCatalog();
+    if (current === 'pedido' || paired()) renderDraft();
+    if (hadFocus) refocus(key);
+    if (isNew && line) toast(line.code + ' · ' + C.qtyLabel(line) + ' no pedido');
+  }
+  $('resultados').addEventListener('click', onQtyClick);
 
   // ---------- 2. pedido ----------
   function renderDraft() {
     var d = state.draft;
-    $('cliente').value = d.client || '';
+    if (document.activeElement !== $('cliente')) $('cliente').value = d.client || '';
+    $('pedido-titulo').textContent = 'Pedido nº ' + (state.seq + 1);
+    $('pedido-qtd').textContent = d.lines.length ? plural(d.lines.length, 'item', 'itens') : '';
     $('pedido-vazio').hidden = d.lines.length > 0;
-    $('linhas').innerHTML = d.lines.map(function (l, i) {
-      return '<li class="item line"><div class="desc">' + l.code + ' · ' + esc(l.desc) + '</div>' +
-        '<div class="meta">' + C.money(l.unitPrice) + ' por unidade' + (l.box ? ' · caixa com ' + l.box : '') + '</div>' +
-        '<div class="foot"><div class="qty"><button data-dec="' + i + '" aria-label="Menos">−</button>' +
-        '<span>' + C.qtyLabel(l) + '</span><button data-inc="' + i + '" aria-label="Mais">+</button></div>' +
-        '<b>' + C.money(C.lineTotal(l)) + '</b></div></li>';
+    $('linhas').innerHTML = d.lines.map(function (l) {
+      return '<li class="line"><p class="line__desc"><span class="code">' + l.code + '</span><span>' + esc(l.desc) + '</span></p>' +
+        '<p class="line__meta">' + C.money(l.unitPrice) + ' por unidade' + (l.box ? ' · caixa com ' + l.box : '') + '</p>' +
+        '<div class="line__foot">' + stepper(l) + '<span class="line__total">' + C.money(C.lineTotal(l)) +
+        (l.box ? '<small>' + C.lineUnits(l) + ' unidades</small>' : '') + '</span></div></li>';
     }).join('');
     $('pedido-total').textContent = C.money(C.orderTotal(d));
     var empty = d.lines.length === 0;
@@ -170,19 +254,7 @@
     state.draft.client = this.value;
     save(KEYS.draft, state.draft);
   });
-  $('linhas').addEventListener('click', function (e) {
-    var inc = e.target.closest('[data-inc]');
-    var dec = e.target.closest('[data-dec]');
-    if (!inc && !dec) return;
-    var i = Number((inc || dec).dataset[inc ? 'inc' : 'dec']);
-    var l = state.draft.lines[i];
-    if (!l) return;
-    l.boxes += inc ? 1 : -1;
-    if (l.boxes <= 0) state.draft.lines.splice(i, 1);
-    save(KEYS.draft, state.draft);
-    renderHeader();
-    renderDraft();
-  });
+  $('linhas').addEventListener('click', onQtyClick);
 
   var clearArmed = false;
   $('btn-limpar').addEventListener('click', function () {
@@ -256,19 +328,24 @@
   function renderOrders() {
     $('pedidos-vazio').hidden = state.orders.length > 0;
     $('lista-pedidos').innerHTML = state.orders.map(function (o) {
+      var step = Math.max(0, STATUS.indexOf(o.status));
       var opts = STATUS.map(function (s) {
         return '<option' + (s === o.status ? ' selected' : '') + '>' + s + '</option>';
       }).join('');
+      var bars = STATUS.map(function (s, i) { return '<i' + (i <= step ? ' class="on"' : '') + '></i>'; }).join('');
       var n = o.lines.length;
       return '<li class="order" data-id="' + o.id + '">' +
-        '<div class="head"><b>nº ' + o.number + ' · ' + esc(o.client || 'Sem nome') + '</b><b>' + C.money(o.total) + '</b></div>' +
-        '<div class="sub">' + o.date + ' · ' + n + (n === 1 ? ' item' : ' itens') + (o.paid ? ' · <span class="chip ok">Pago</span>' : '') + '</div>' +
-        '<div class="ctrls"><select data-status aria-label="Situação">' + opts + '</select>' +
-        '<label class="paid"><input type="checkbox" data-paid' + (o.paid ? ' checked' : '') + '> Pago</label></div>' +
-        '<div class="ctrls" style="margin-top:8px">' +
-        '<button class="btn outline small" data-resend>WhatsApp</button>' +
-        '<button class="btn outline small" data-print>PDF</button>' +
-        '<button class="btn link small danger" data-del>Excluir</button></div></li>';
+        '<div class="order__top"><span class="code">nº ' + o.number + '</span><span class="order__date">' + o.date + '</span></div>' +
+        '<div class="order__main"><div><p class="order__client">' + esc(o.client || 'Sem nome') + '</p>' +
+        '<p class="order__items">' + plural(n, 'item', 'itens') + '</p></div>' +
+        '<p class="order__total">' + C.money(o.total) + '</p></div>' +
+        '<div class="stage" aria-hidden="true">' + bars + '</div>' +
+        '<div class="order__state"><select class="input" data-status aria-label="Situação do pedido nº ' + o.number + '">' + opts + '</select>' +
+        '<label class="paid' + (o.paid ? ' is-paid' : '') + '"><input type="checkbox" data-paid' + (o.paid ? ' checked' : '') + '> Pago</label></div>' +
+        '<div class="order__actions">' +
+        '<button type="button" class="btn btn--secondary" data-resend>WhatsApp</button>' +
+        '<button type="button" class="btn btn--secondary" data-print>PDF</button>' +
+        '<button type="button" class="btn btn--quiet btn--danger" data-del>Excluir</button></div></li>';
     }).join('');
   }
 
@@ -284,6 +361,7 @@
     if (e.target.matches('[data-status]')) o.status = e.target.value;
     if (e.target.matches('[data-paid]')) o.paid = e.target.checked;
     save(KEYS.orders, state.orders);
+    renderHeader();
     renderOrders();
   });
   $('lista-pedidos').addEventListener('click', function (e) {
@@ -300,7 +378,7 @@
         toast('Pedido excluído');
       } else {
         e.target.dataset.armed = '1';
-        e.target.textContent = 'Confirmar exclusão';
+        e.target.textContent = 'Confirmar';
       }
     }
   });
@@ -308,10 +386,16 @@
   // ---------- 4. tabela ----------
   function renderTable() {
     var t = state.table;
-    $('tabela-status').textContent = t
-      ? 'Tabela atual: ' + t.name + ' · ' + t.items.length + ' itens em ' + t.groups.length + ' grupos · importada em ' + t.importedAt + '.'
-      : 'Nenhuma tabela importada.';
-    $('ipi').value = String(state.ipi).replace('.', ',');
+    $('tabela-fatos').hidden = !t;
+    $('tabela-status').hidden = !!t;
+    if (t) {
+      $('fato-nome').textContent = shortName(t.name);
+      $('fato-itens').textContent = t.items.length;
+      $('fato-grupos').textContent = t.groups.length;
+      $('fato-data').textContent = t.importedAt;
+    }
+    $('arquivo-rotulo').textContent = t ? 'Importar a tabela nova' : 'Escolher a planilha';
+    $('ipi').value = ipiText();
     $('btn-catalogo-pdf').disabled = !t;
   }
 
@@ -369,7 +453,7 @@
 
   $('btn-catalogo-pdf').addEventListener('click', function () {
     if (!state.table) return;
-    var html = '<h1>DM Roldanas · Tabela de preços</h1><p>' + esc(state.table.name) + ' · preços com IPI · ' + today() + '</p>';
+    var html = '<h1>DM Roldanas · Tabela de preços</h1><p>Tabela ' + esc(shortName(state.table.name)) + ' · preços com IPI · ' + today() + '</p>';
     state.table.groups.forEach(function (g) {
       var its = state.table.items.filter(function (i) { return i.group === g && i.net !== null; });
       if (!its.length) return;
@@ -418,8 +502,8 @@
   // ---------- desenho geral ----------
   function render() {
     renderHeader();
-    if (current === 'catalogo') renderCatalog();
-    if (current === 'pedido') renderDraft();
+    if (current === 'catalogo' || paired()) renderCatalog();
+    if (current === 'pedido' || paired()) renderDraft();
     if (current === 'pedidos') renderOrders();
     if (current === 'tabela') renderTable();
   }
